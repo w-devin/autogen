@@ -80,6 +80,17 @@ grpc = [
     "grpcio~=1.70.0",
 ]
 
+dashboard = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "websockets>=12.0",
+]
+
+grpc-dashboard = [
+    "autogen-ext[grpc]",
+    "autogen-ext[dashboard]",
+]
+
 jupyter-executor = [
     "ipykernel>=6.29.5",
     "nbclient>=0.10.2",

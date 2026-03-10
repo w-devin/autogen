@@ -97,7 +97,7 @@ class CallbackChannelConnection(ChannelConnection[SendT, ReceiveT]):
 class GrpcWorkerAgentRuntimeHostServicer(agent_worker_pb2_grpc.AgentRpcServicer):
     """A gRPC servicer that hosts message delivery service for agents."""
 
-    def __init__(self) -> None:
+    def __init__(self, enable_dashboard: bool = False) -> None:
         self._data_connections: Dict[
             ClientConnectionId, ChannelConnection[agent_worker_pb2.Message, agent_worker_pb2.Message]
         ] = {}
@@ -110,6 +110,13 @@ class GrpcWorkerAgentRuntimeHostServicer(agent_worker_pb2_grpc.AgentRpcServicer)
         self._background_tasks: Set[Task[Any]] = set()
         self._subscription_manager = SubscriptionManager()
         self._client_id_to_subscription_id_mapping: Dict[ClientConnectionId, set[str]] = {}
+
+        # Dashboard state tracker (set externally by GrpcWorkerAgentRuntimeHost)
+        self._dashboard_tracker = None
+
+    def set_dashboard_tracker(self, tracker: Any) -> None:
+        """Set the dashboard state tracker for metrics collection."""
+        self._dashboard_tracker = tracker
 
     async def OpenChannel(  # type: ignore
         self,
@@ -126,6 +133,10 @@ class GrpcWorkerAgentRuntimeHostServicer(agent_worker_pb2_grpc.AgentRpcServicer)
         )
         self._data_connections[client_id] = connection
         logger.info(f"Client {client_id} connected.")
+
+        # Dashboard: track client connection
+        if self._dashboard_tracker:
+            self._dashboard_tracker.record_client_connected(client_id)
 
         try:
             async for message in connection:
@@ -163,6 +174,10 @@ class GrpcWorkerAgentRuntimeHostServicer(agent_worker_pb2_grpc.AgentRpcServicer)
             del self._control_connections[client_id]
 
     async def _on_client_disconnect(self, client_id: ClientConnectionId) -> None:
+        # Dashboard: track client disconnection
+        if self._dashboard_tracker:
+            self._dashboard_tracker.record_client_disconnected(client_id)
+
         async with self._agent_type_to_client_id_lock:
             agent_types = [agent_type for agent_type, id_ in self._agent_type_to_client_id.items() if id_ == client_id]
             for agent_type in agent_types:
@@ -230,6 +245,10 @@ class GrpcWorkerAgentRuntimeHostServicer(agent_worker_pb2_grpc.AgentRpcServicer)
         await target_send_queue.send(message)
 
     async def _process_request(self, request: agent_worker_pb2.RpcRequest, client_id: ClientConnectionId) -> None:
+        # Dashboard: track request
+        if self._dashboard_tracker:
+            self._dashboard_tracker.record_request(request.request_id, request.target.type)
+
         # Deliver the message to a client given the target agent type.
         async with self._agent_type_to_client_id_lock:
             target_client_id = self._agent_type_to_client_id.get(request.target.type)
@@ -268,7 +287,16 @@ class GrpcWorkerAgentRuntimeHostServicer(agent_worker_pb2_grpc.AgentRpcServicer)
         future = self._pending_responses[client_id].pop(response.request_id)
         future.set_result(response)
 
+        # Dashboard: track response
+        if self._dashboard_tracker:
+            # Try to get agent type from the response or use client_id as fallback
+            self._dashboard_tracker.record_response(response.request_id, client_id)
+
     async def _process_event(self, event: cloudevent_pb2.CloudEvent) -> None:
+        # Dashboard: track event
+        if self._dashboard_tracker:
+            self._dashboard_tracker.record_event(event.type)
+
         topic_id = TopicId(type=event.type, source=event.source)
         recipients = await self._subscription_manager.get_subscribed_recipients(topic_id)
         # Get the client ids of the recipients.
@@ -302,6 +330,10 @@ class GrpcWorkerAgentRuntimeHostServicer(agent_worker_pb2_grpc.AgentRpcServicer)
                 )
             else:
                 self._agent_type_to_client_id[request.type] = client_id
+
+        # Dashboard: track agent registration
+        if self._dashboard_tracker:
+            self._dashboard_tracker.record_agent_registered(request.type, client_id)
 
         return agent_worker_pb2.RegisterAgentTypeResponse()
 

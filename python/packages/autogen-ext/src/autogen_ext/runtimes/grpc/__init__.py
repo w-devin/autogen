@@ -9,8 +9,24 @@ except ImportError as e:
         "To use the GRPC runtime the grpc extra must be installed. Run `pip install autogen-ext[grpc]`"
     ) from e
 
-__all__ = [
-    "GrpcWorkerAgentRuntime",
-    "GrpcWorkerAgentRuntimeHost",
-    "GrpcWorkerAgentRuntimeHostServicer",
-]
+# Dashboard support (optional)
+try:
+    from .dashboard import DashboardServer, DashboardState, AgentStatus, ClientInfo, MessageStats
+
+    __all__ = [
+        "GrpcWorkerAgentRuntime",
+        "GrpcWorkerAgentRuntimeHost",
+        "GrpcWorkerAgentRuntimeHostServicer",
+        "DashboardServer",
+        "DashboardState",
+        "AgentStatus",
+        "ClientInfo",
+        "MessageStats",
+    ]
+except ImportError:
+    # Dashboard dependencies not installed
+    __all__ = [
+        "GrpcWorkerAgentRuntime",
+        "GrpcWorkerAgentRuntimeHost",
+        "GrpcWorkerAgentRuntimeHostServicer",
+    ]
